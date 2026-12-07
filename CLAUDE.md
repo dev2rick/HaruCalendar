@@ -206,6 +206,21 @@ one-way data flow (SwiftUI, Redux-ish stores) loop on itself. It is also safe to
 call before the calendar has loaded: the pending `reloadCalendar()` picks up both
 the selection and `currentPage`.
 
+### Week Start / Calendar
+`calendar` (default `Calendar.current`) is settable; `firstWeekday` (1 = Sunday … 7 =
+Saturday, out-of-range ignored) is shorthand for `calendar.firstWeekday`:
+
+```swift
+calendarView.firstWeekday = 2   // Monday first
+```
+
+Assigning a different calendar reconfigures the weekday header and rebuilds the
+grid without reporting a page change. A week page is re-derived (the week holding
+`selectedDate` if it was on screen, else the week holding the old page's middle);
+a month page stays on the same month. During a transition the header updates at
+once and the grid rebuild waits for `performTransitionCompletion(from:)`
+(`needsCalendarReload`).
+
 ## Important Constraints
 
 - **Never skip layout preparation** in week→month transitions - `prepareWeekToMonthTransition(from:)` must run first

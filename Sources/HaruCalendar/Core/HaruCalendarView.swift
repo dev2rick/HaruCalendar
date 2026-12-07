@@ -21,13 +21,45 @@ public class HaruCalendarView: UIView {
     
     public internal(set) var scope: HaruCalendarScope
     public internal(set) var currentPage = Date()
-    public internal(set) var calendar: Calendar = .current
+    /// The calendar behind every date calculation, the grid and the weekday
+    /// header.
+    ///
+    /// Defaults to `Calendar.current`. Assigning a different calendar — for
+    /// example one with another `firstWeekday` — reconfigures the weekday
+    /// header and redraws the grid on the page that holds the selected date
+    /// (or the page that was showing), without reporting a page change to the
+    /// delegate. Use `firstWeekday` to change only the start of the week.
+    public var calendar: Calendar = .current {
+        didSet {
+            guard calendar != oldValue else { return }
+            calendarDidChange(from: oldValue)
+        }
+    }
+
+    /// The weekday shown in the leftmost column: 1 is Sunday, 2 is Monday, …
+    /// 7 is Saturday, as in `Calendar.firstWeekday`.
+    ///
+    /// Shorthand for changing `calendar.firstWeekday`; the grid and the
+    /// weekday header are redrawn the same way. Values outside 1...7 are
+    /// ignored.
+    public var firstWeekday: Int {
+        get { calendar.firstWeekday }
+        set {
+            guard (1...7).contains(newValue) else { return }
+            calendar.firstWeekday = newValue
+        }
+    }
     public internal(set) var today = Date()
     /// The selected day, normalized to the start of the day.
     ///
     /// Set it with `select(_:scrollToDate:animated:)`.
     public internal(set) var selectedDate = Calendar.current.startOfDay(for: Date())
     public internal(set) var transitionState: TransitionState = .idle
+
+    /// Set when `calendar` changes during a scope transition. The transition
+    /// computed its pages with the old calendar, so the grid is rebuilt once
+    /// it finishes.
+    var needsCalendarReload = false
 
     /// Set while an animated scroll started by the calendar itself is running,
     /// so that scroll is not reported as a user-driven page change.
@@ -181,6 +213,51 @@ public class HaruCalendarView: UIView {
         setNeedsLayout()
     }
     
+    /// Applies a new `calendar`: re-labels the header and rebuilds the grid on
+    /// the page that corresponds to what was showing.
+    private func calendarDidChange(from oldCalendar: Calendar) {
+        weekdayView.configure(calendar: calendar)
+        selectedDate = calendar.startOfDay(for: selectedDate)
+
+        guard transitionState == .idle else {
+            needsCalendarReload = true
+            return
+        }
+        reloadForCalendarChange(from: oldCalendar)
+    }
+
+    /// Rebuilds the grid after a calendar change.
+    ///
+    /// A week page starts on a different day once `firstWeekday` changes, so
+    /// it is re-derived: the week holding the selected date when that date was
+    /// on screen, otherwise the week holding the middle of the old page. A
+    /// month page is the first of the month whatever the week start, so the
+    /// same month stays.
+    /// - Parameter oldCalendar: The calendar `currentPage` was computed with,
+    ///   or `nil` to use the current one.
+    func reloadForCalendarChange(from oldCalendar: Calendar?) {
+        needsCalendarReload = false
+
+        let oldCalendar = oldCalendar ?? calendar
+        let anchor: Date
+        let unit: Calendar.Component
+        switch scope {
+        case .week:
+            unit = .weekOfYear
+            if oldCalendar.isDate(selectedDate, equalTo: currentPage, toGranularity: .weekOfYear) {
+                anchor = selectedDate
+            } else {
+                anchor = oldCalendar.date(byAdding: .day, value: 3, to: currentPage) ?? currentPage
+            }
+        case .month:
+            unit = .month
+            anchor = currentPage
+        }
+
+        currentPage = calendar.dateInterval(of: unit, for: anchor)?.start ?? anchor
+        reloadCalendar(for: currentPage)
+    }
+
     internal func reloadSections() {
         numberOfMonths = calculateNumberOfMonths()
         numberOfWeeks = calculateNumberOfWeeks()

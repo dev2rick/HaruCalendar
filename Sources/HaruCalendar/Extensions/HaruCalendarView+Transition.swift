@@ -122,5 +122,9 @@ public extension HaruCalendarView {
             reloadCalendar(for: attributes.targetPage)
         }
         transitionState = .idle
+
+        if needsCalendarReload {
+            reloadForCalendarChange(from: nil)
+        }
     }
 }
